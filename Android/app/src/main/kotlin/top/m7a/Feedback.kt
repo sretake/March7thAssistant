@@ -40,6 +40,9 @@ internal fun scrubPrivateText(text: String): String = text
     .replace(phoneNumber, "*".repeat(11))
     .replace(bareUid, "*".repeat(9))
 
+/** 启动失败时的本地文件状态，不写入反馈文件或上报数据。 */
+internal enum class FeedbackFiles { PREPARING, READY, UNAVAILABLE }
+
 /** 一轮任务的概况：开始时写下，结束时补上结果。日志页顶部和反馈文件都读它。 */
 internal data class RunRecord(
     val id: String,
@@ -55,6 +58,15 @@ internal data class RunRecord(
     val result: String? = null,
     val summary: String? = null,
     val steps: List<StepResult> = emptyList(),
+    /** 收尾开始前最后一条错误，上报摘要优先用它，收尾时的清理异常不会把它顶掉。 */
+    val failure: String? = null,
+    /** 首次断连时的诊断一行：设备端进程状态和授权状态。 */
+    val disconnect: String? = null,
+    /** 收尾没能确认的原因，比如 Shizuku 已断开时的 DeadObjectException。 */
+    val cleanup: String? = null,
+    /** 这一轮是 Shizuku 服务中途停止导致的断开。 */
+    val shizukuStopped: Boolean = false,
+    val feedbackFiles: FeedbackFiles = FeedbackFiles.READY,
 ) {
     /** 反馈文件的 run.json 和上报的 meta.run 都是这份。 */
     fun toMap(): Map<String, Any?> = linkedMapOf(
@@ -69,9 +81,17 @@ internal data class RunRecord(
         "result" to result,
         "summary" to summary,
         "steps" to steps.map { linkedMapOf("name" to it.name, "status" to it.status.name, "detail" to it.detail) },
+        "failure" to failure,
+        "disconnect" to disconnect,
+        "cleanup" to cleanup,
+        "shizuku_stopped" to shizukuStopped,
     )
 
     fun encode(): String = Json.encode(toMap())
+
+    /** 更新共享日志前先落下本轮编号。中途退出后不能把旧附件交给新记录。 */
+    fun encodeLocal(): String = if (feedbackFiles == FeedbackFiles.READY) encode()
+        else Json.encode(toMap() + ("feedback_incomplete" to true))
 
     companion object {
         fun decode(text: String): RunRecord? = runCatching {
@@ -92,6 +112,12 @@ internal data class RunRecord(
                     val name = step["name"] as String
                     StepResult(StepId.of(name), name, StepStatus.valueOf(step["status"] as String), step["detail"] as String?)
                 },
+                // 旧版本写的记录没有下面几项。
+                failure = root["failure"] as? String,
+                disconnect = root["disconnect"] as? String,
+                cleanup = root["cleanup"] as? String,
+                shizukuStopped = root["shizuku_stopped"] == true,
+                feedbackFiles = if (root["feedback_incomplete"] == true) FeedbackFiles.UNAVAILABLE else FeedbackFiles.READY,
             )
         }.getOrNull()
     }
@@ -243,6 +269,7 @@ internal fun Context.environmentSnapshot(
     honorSmartResolutionConfirmed: Boolean? = null,
     oplusPermissionMonitoringConfirmed: Boolean? = null,
     displayScaleDiagnosis: Map<String, Any?>? = null,
+    gameExitDiagnosis: Map<String, Any?>? = null,
 ): Map<String, Any?> {
     val properties = systemProperties() + privilegedSystemProperties(privilege, permission)
     val activities = getSystemService(ActivityManager::class.java)
@@ -313,6 +340,9 @@ internal fun Context.environmentSnapshot(
         }
         if (!displayScaleDiagnosis.isNullOrEmpty()) {
             put("display_scale_diagnosis", displayScaleDiagnosis)
+        }
+        if (!gameExitDiagnosis.isNullOrEmpty()) {
+            put("game_exit_diagnosis", gameExitDiagnosis)
         }
     }
 }

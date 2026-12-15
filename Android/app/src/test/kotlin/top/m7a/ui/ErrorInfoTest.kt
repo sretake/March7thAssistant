@@ -5,6 +5,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import top.m7a.GameClient
+import top.m7a.GameExitDetails
 import top.m7a.Privilege
 import top.m7a.R
 
@@ -101,6 +102,33 @@ class ErrorInfoTest {
     }
 
     @Test
+    fun disconnectAfterShizukuStoppedPointsToTheGuide() {
+        val stopped = checkNotNull(errorInfo("disconnected", shizukuStopped = true))
+        assertEquals(R.string.error_shizuku_stopped_title, stopped.title)
+        assertEquals(R.string.error_shizuku_stopped_advice, stopped.advice)
+        assertEquals(ErrorFix.GUIDE, stopped.fix)
+        assertNull(stopped.additionalAdvice)
+        assertEquals(
+            R.string.shizuku_android17_advice,
+            errorInfo("disconnected", shizukuStopped = true, shizukuAndroid17Warning = true)!!.additionalAdvice,
+        )
+
+        // Android 17 上的旧版 Shizuku 停了：重试也一样，直接说换装。
+        val android17 = checkNotNull(errorInfo("disconnected", shizukuStopped = true, shizukuStopRisk = true))
+        assertEquals(R.string.error_shizuku_android17_stopped_title, android17.title)
+        assertEquals(R.string.error_shizuku_android17_stopped_advice, android17.advice)
+        assertEquals(ErrorFix.GUIDE, android17.fix)
+
+        // Shizuku 还在、只是连接断了的，仍按原来的断开说明。
+        for (info in listOf(errorInfo("disconnected", shizukuStopRisk = true), errorInfo("disconnected"))) {
+            assertEquals(R.string.error_disconnected_title, info!!.title)
+            assertEquals(ErrorFix.APP_SETTINGS, info.fix)
+        }
+        // 只细分断开这一种错误。
+        assertEquals(R.string.error_game_exited_title, errorInfo("game_exited", shizukuStopped = true)!!.title)
+    }
+
+    @Test
     fun knownDifferentErrorsDoNotShowSmartResolutionAdviceOnHonor() {
         val codes = listOf(
             "manual_action_required", "game_exited", "disconnected", "timeout",
@@ -181,5 +209,66 @@ class ErrorInfoTest {
         val other = checkNotNull(errorInfo("touch_unresponsive", "vivo", "vivo", privilege = Privilege.SHIZUKU))
         assertEquals(ErrorFix.GUIDE, other.fix)
         assertEquals(R.string.error_touch_unresponsive_brands_advice, other.additionalAdvice)
+    }
+
+    @Test
+    fun gameExitedAdaptsGuidanceByDiagnosisAndVivoDevice() {
+        val vivoDefault = checkNotNull(errorInfo("game_exited", "iQOO", "vivo"))
+        assertEquals(R.string.error_game_exited_advice, vivoDefault.advice)
+        assertEquals(R.string.error_vivo_background_power_advice, vivoDefault.additionalAdvice)
+
+        val oomOnVivo = checkNotNull(
+            errorInfo("game_exited", "iQOO", "vivo", gameExitDetails = GameExitDetails(category = "system_kill", reason = 3)),
+        )
+        assertEquals(R.string.error_game_exited_low_memory_advice, oomOnVivo.advice)
+        assertNull(oomOnVivo.additionalAdvice)
+
+        val primaryPull = checkNotNull(
+            errorInfo("game_exited", "vivo", "vivo", gameExitDetails = GameExitDetails(exitContext = "after_move_back", pulledToPrimary = true)),
+        )
+        assertEquals(R.string.error_game_exited_primary_pull_advice, primaryPull.advice)
+        assertNull(primaryPull.additionalAdvice)
+
+        val miuiKill = checkNotNull(
+            errorInfo(
+                "game_exited",
+                "Redmi",
+                "Xiaomi",
+                gameExitDetails = GameExitDetails(category = "system_force_stop", callerHint = "miui_memory_service"),
+            ),
+        )
+        assertEquals(R.string.error_game_exited_system_force_stop_advice, miuiKill.advice)
+        assertNull(miuiKill.additionalAdvice)
+    }
+
+    @Test
+    fun startupRecoveryErrorsExposeClearTitlesAndActions() {
+        val stuck = checkNotNull(errorInfo("game_stuck_off_display"))
+        assertEquals(R.string.error_game_stuck_off_display_title, stuck.title)
+        assertEquals(R.string.error_game_stuck_off_display_advice, stuck.advice)
+        assertEquals(ErrorFix.LOGS, stuck.fix)
+
+        val net = checkNotNull(errorInfo("login_network_error"))
+        assertEquals(R.string.error_login_network_title, net.title)
+        assertEquals(R.string.error_login_network_advice, net.advice)
+        assertEquals(ErrorFix.LOGS, net.fix)
+
+        val clone = checkNotNull(errorInfo("app_clone_picker"))
+        assertEquals(R.string.error_app_clone_picker_title, clone.title)
+        assertEquals(R.string.error_app_clone_picker_advice, clone.advice)
+        assertEquals(ErrorFix.NONE, clone.fix)
+
+        val frozen = checkNotNull(errorInfo("app_background_frozen"))
+        assertEquals(R.string.error_app_background_frozen_title, frozen.title)
+        assertEquals(R.string.error_app_background_frozen_advice, frozen.advice)
+        assertEquals(ErrorFix.APP_SETTINGS, frozen.fix)
+
+        val updating = checkNotNull(errorInfo("game_updating"))
+        assertEquals(R.string.error_game_updating_title, updating.title)
+        assertEquals(R.string.error_game_updating_advice, updating.advice)
+        assertEquals(ErrorFix.NONE, updating.fix)
+
+        val vivoScale = checkNotNull(errorInfo("display_scale_abnormal", "iQOO", "vivo"))
+        assertEquals(R.string.error_vivo_display_scale_advice, vivoScale.additionalAdvice)
     }
 }

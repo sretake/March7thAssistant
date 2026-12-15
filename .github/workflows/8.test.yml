@@ -7,6 +7,8 @@ on:
       - main
     paths:
       - "**/*.py"
+      - "Android/app/src/test/resources/ui-notice-cases.tsv"
+      - "Android/app/src/test/resources/ui-run-result-cases.tsv"
       - "assets/locales/**"
       - "assets/docs/**"
       - "requirements.txt"
@@ -19,6 +21,8 @@ on:
       - main
     paths:
       - "**/*.py"
+      - "Android/app/src/test/resources/ui-notice-cases.tsv"
+      - "Android/app/src/test/resources/ui-run-result-cases.tsv"
       - "assets/locales/**"
       - "assets/docs/**"
       - "requirements.txt"
